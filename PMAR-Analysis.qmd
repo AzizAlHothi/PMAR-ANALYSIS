@@ -1,0 +1,855 @@
+---
+title: "PMAR-research-project"
+author: Abdulaziz AlHothi
+---
+
+```{r loading-libraries, echo=FALSE,warning=FALSE,message=FALSE}
+library(effectsize)
+library(dplyr)
+library(forcats)
+```
+
+# Welcome to the analysis of the PMAR-Qatar research project
+Hello , I am Abdulaziz AlHothi, and I will walk you through the analysis of the PMAR research project collected in Qatar. 
+
+# Code conversion 
+
+first of all , I will convert the code to a dataset in R
+```{r Code-conversion, echo=FALSE}
+# Install if you haven't yet, remove the hash
+#install.packages("haven")
+
+#reading the .sav data file , remove the hash if you didn't download haven
+library(haven)
+dataset <- read_sav('/Users/abdulazizalhothi/Qatar-Migrant-Research-Project/PMAR QATAR.sav')
+
+
+```
+
+
+I will analyze the general info about the dataset
+```{r, echo=FALSE}
+#analyzing general info regarding the dataset
+general<-paste0("this data contains ",nrow(dataset)," subjects and ",ncol(dataset)," questions/items per subject. ")
+print(general)
+#names(dataset)
+
+datatypes<-sapply(dataset,class)
+
+#remove the hash to viewe the results below. 
+#datatypes
+```
+
+Of the `r nrow(dataset)` subjects, `r sum(dataset$Q2==1)` citizens and `r sum(dataset$Q2==2)` foreign residents. 
+```{r linear-regression-test,echo=FALSE,include=FALSE}
+library(dplyr)
+library(lme4)
+
+
+#Step 0: handle missing data 
+dataset_clean <- na.omit(dataset)
+
+
+# Step 1: Rename raw variable names to readable labels
+dataset <- dataset %>%
+  rename(
+    native_freq = Q9_3,
+    commitment_sense = Q21_3,
+    belonging_sense = Q21_4,
+    Identify_sense = Q21_1,
+    comfort_with_host = Q21_2,
+    distance_from_host = Q21_5,
+    no_commonality = Q21_6,
+    comfort_host_culture = Q21_7,
+    outsider_feel = Q21_8,
+    GHQ_1 = Q22_1,
+    GHQ_2 = Q22_2,
+    GHQ_3 = Q22_3,
+    GHQ_4 = Q22_4,
+    GHQ_5 = Q22_5,
+    GHQ_6 = Q22_6,
+    GHQ_7=Q22_7
+  )
+
+# Step 2: Convert data types properly
+dataset <- dataset %>%
+  mutate(
+    Gender = as.factor(Gender),
+    Mother.Nationality = as.factor(Mother.Nationality)
+  ) %>%
+  mutate(across(
+    c(ARA.Fluency, Speak.ARA.Frqncy, native_freq, Yrs.in.Qatar, Speak.ENG.Frqncy,
+      commitment_sense, belonging_sense, Identify_sense, comfort_with_host,
+      distance_from_host, no_commonality, comfort_host_culture, outsider_feel,
+      GHQ_1, GHQ_2, GHQ_3, GHQ_4, GHQ_5, GHQ_6,GHQ_7),
+    ~ as.numeric(.),
+    .names = "{.col}"
+  ))
+
+# Step 3: Scale all numeric predictors and create _scaled versions
+dataset <- dataset %>%
+  mutate(across(
+    c(ARA.Fluency, Speak.ARA.Frqncy, native_freq, Yrs.in.Qatar, Speak.ENG.Frqncy,
+      commitment_sense, belonging_sense, Identify_sense, comfort_with_host,
+      distance_from_host, no_commonality, comfort_host_culture, outsider_feel,
+      GHQ_1, GHQ_2, GHQ_3, GHQ_4, GHQ_5, GHQ_6,GHQ_7),
+    ~ scale(.)[, 1],
+    .names = "{.col}_scaled"
+  ))
+
+# Step 4: Define list of predictors (scaled only)
+predictors <- c(
+  "ARA.Fluency_scaled", "Speak.ARA.Frqncy_scaled", "native_freq_scaled", 
+  "Yrs.in.Qatar_scaled", "Speak.ENG.Frqncy_scaled", 
+  "commitment_sense_scaled", "belonging_sense_scaled", "Identify_sense_scaled",
+  "comfort_with_host_scaled", "distance_from_host_scaled", "no_commonality_scaled",
+  "comfort_host_culture_scaled", "outsider_feel_scaled", 
+  "GHQ_1_scaled", "GHQ_2_scaled", "GHQ_3_scaled", "GHQ_4_scaled", "GHQ_5_scaled", "GHQ_6_scaled"
+)
+
+
+```
+
+
+
+
+  
+```{r final-regression, echo=FALSE}
+
+
+
+# Scale individual predictors
+dataset <- dataset %>%
+  mutate(
+    # Trust and social attitudes
+    Trust_Qataris         = scale(as.numeric(Q58_16)),
+    Closest_Friends_Q     = scale(as.numeric(Q122)),
+    fairness_perception   = scale(as.numeric(Q46_3)),
+    Morals_Qatari         = scale(as.numeric(Q58_1)),
+    
+    # Satisfaction items
+    Sat1 = scale(as.numeric(Satisfaction_1)),
+    Sat2 = scale(as.numeric(Satisfaction_2)),
+    Sat3 = scale(as.numeric(Satisfaction_3)),
+    Sat4 = scale(as.numeric(Satisfaction_4)),
+    Sat5 = scale(as.numeric(Satisfaction_5)),
+    Sat6 = scale(as.numeric(Satisfaction_6)),
+    Sat7 = scale(as.numeric(Satisfaction_7)),
+    
+    # General appraisal and belonging
+    glad_choseQ           = scale(as.numeric(Q24_1)),
+    Q_welcome_presence    = scale(as.numeric(Q27_1)),
+    can_do_rituals        = scale(as.numeric(Q27_3)),
+    Q_apprec_contrib      = scale(as.numeric(Q27_4)),
+
+    # Intergroup contact items
+    contact_work          = scale(as.numeric(Q31_1)),
+    contact_social_1      = scale(as.numeric(Q32_1)),
+    contact_social_wish   = scale(as.numeric(Q36_1)),
+    contact_social_2      = scale(as.numeric(Q38_1)),
+    contact_community     = scale(as.numeric(Q33_1)),
+    contact_good          = scale(as.numeric(Q34_1)),
+    contact_bad           = scale(as.numeric(Q35_1))
+  )
+
+# Create composite factors for intergroup contact and scale them
+dataset <- dataset %>%
+  mutate(
+    contact_freq_score         = rowMeans(across(c(Q31_1, Q32_1, Q33_1)), na.rm = TRUE),
+    contact_quality_score      = rowMeans(across(c(Q34_1, Q34_2, Q34_3, Q34_4)), na.rm = TRUE),
+    contact_negativity_score   = rowMeans(across(c(Q35_1, Q35_2, Q35_3, Q35_4)), na.rm = TRUE),
+    contact_desire_score       = Q36_1,
+    contact_depth_score        = rowMeans(across(c(Q37, Q38_1)), na.rm = TRUE)
+  ) %>%
+  mutate(
+    contact_freq_score_scaled        = scale(contact_freq_score)[,1],
+    contact_quality_score_scaled     = scale(contact_quality_score)[,1],
+    contact_negativity_score_scaled  = scale(contact_negativity_score)[,1],
+    contact_desire_score_scaled      = scale(contact_desire_score)[,1],) %>%
+  mutate(
+    # Additional attitudinal and perception variables
+    Perceived_discrimination_scaled  = scale(as.numeric(Q42_1)),
+    Attitude_to_citizenship_scaled  = scale(as.numeric(Q43_1)),
+    Group_social_status_scaled      = scale(as.numeric(Q52_1)),
+    Tolerance_ethnic_scaled         = scale(as.numeric(Q29)),
+    Tolerance_prevent_scaled        = scale(as.numeric(Q30_1)),
+    Tolerance_allow_scaled          = scale(as.numeric(Q30_2)),
+    Tolerance_encourage_scaled      = scale(as.numeric(Q30_3))
+  )
+
+# Immigration Policy Attitudes composite score
+# Step 1: Convert items to numeric
+immigration_items <- dataset[, c("Q44_1", "Q44_2", "Q44_3")]
+immigration_items <- data.frame(lapply(immigration_items, function(x) as.numeric(as.character(x))))
+
+# Step 2: Compute composite score
+dataset$Immigration_Policy_Attitudes        <- rowMeans(immigration_items, na.rm = TRUE)
+dataset$Immigration_Policy_Attitudes_scaled <- scale(dataset$Immigration_Policy_Attitudes)[,1]
+
+# Ensure variables used in composites are numeric
+dataset <- dataset %>%
+  mutate(across(
+    c(
+      Satisfaction_1, Satisfaction_2, Satisfaction_3, Satisfaction_4,
+      Satisfaction_5, Satisfaction_6, Satisfaction_7,
+      Q25_1, Q26_1,
+      Q_welcome_presence, Q27_2, Q27_3, Q_apprec_contrib,
+      Q50_1, Q51_1,
+      Q28_1:Q28_9
+    ),
+    ~ as.numeric(.)
+  ))
+
+
+# Reverse code negatively worded items
+dataset <- dataset %>%
+  mutate(
+    Q27_2_rev = 6 - Q27_2  # 1–5 Likert scale
+  )
+# Create all composite scores and scale them
+dataset <- dataset %>%
+  mutate(
+    Satisfaction_Composite= rowMeans(across(c(Satisfaction_1:Satisfaction_7)), na.rm = TRUE),
+    SES_Composite_scaled          = scale(rowMeans(across(c(Q25_1, Q26_1)), na.rm = TRUE)),
+    Belonging_Composite_scaled    = scale(rowMeans(across(c(Q_welcome_presence, Q27_2_rev, Q27_3, Q_apprec_contrib, Q50_1, Q51_1)), na.rm = TRUE)),
+    Belonging_Criteria_scaled     = scale(rowMeans(across(c(Q28_1:Q28_9)), na.rm = TRUE))
+  )
+#Creating an acculturation difficulty composite score
+# Convert Q57 items to numeric and reverse-code proactively
+dataset <- dataset %>%
+  mutate(
+    Q57_12 = as.numeric(Q57_12),
+    Q57_13 = as.numeric(Q57_13),
+    Q57_14 = as.numeric(Q57_14),
+    Q57_13_rev = 6 - Q57_13  # Reverse-code active effort
+  )
+
+# Create Acculturation Difficulty composite and scale it
+dataset <- dataset %>%
+  mutate(
+    Acculturation_difficulty_Composite = rowMeans(across(c(Q57_12, Q57_13_rev, Q57_14)), na.rm = TRUE),
+    Acculturation_difficulty_Composite_scaled = scale(Acculturation_difficulty_Composite)[, 1]
+  )
+
+# Ensure all five patriotism items are numeric first
+dataset <- dataset %>%
+  mutate(
+    Q54_1 = as.numeric(Q54_1),
+    Q54_2 = as.numeric(Q54_2),
+    Q54_3 = as.numeric(Q54_3),
+    Q54_4 = as.numeric(Q54_4),
+    Q54_5 = as.numeric(Q54_5)
+  )
+
+# Create a Patriotism Composite Score
+dataset <- dataset %>%
+  mutate(
+    Patriotism_Composite = (Q54_1 + Q54_2 + Q54_3 + Q54_4 + Q54_5) / 5,
+    Patriotism_Composite_scaled = scale(Patriotism_Composite)[,1]
+  )
+
+
+model_reduced3<-lm(Satisfaction_Composite~SES_Composite_scaled+Patriotism_Composite_scaled+Acculturation_difficulty_Composite_scaled,data=dataset)
+paste0("R^2^=",summary(model_reduced3)$r.squared)
+paste0("AIC=",AIC(model_reduced3))
+paste0("BIC=",BIC(model_reduced3))
+
+```
+
+
+```{r, echo=FALSE}
+
+r_dataset<-dataset%>%filter(
+  Q2==2) #residents database
+q_dataset<-dataset%>%filter(Q2==1) #nationals database
+
+
+#let's get to know what are the questions in the dataframe 
+#View(data.frame(
+# Variable = names(dataset),
+# Label = sapply(dataset, function(x) attr(x, "label"))
+#))
+
+
+```
+
+# Migrant Community Analysis
+## Predictors of Integration Cultural Strategy 
+
+In the following code chunks , I will try to answer the following questions: 
+
+what factors are correlated with adopting the acculturation strategy of integration ?
+
+The integration score was averaged across these questions : 
+
+| Item                                                                                   | Notes                  |
+|----------------------------------------------------------------------------------------|------------------------|
+| I identify with Qatar                                                                  |                        |
+| I feel comfortable around Qatari people                                                |                        |
+| I feel a sense of commitment to Qatar                                                  |                        |
+| I have a strong sense of belonging to Qatar                                            |                        |
+| I have a strong sense of belonging to my own country of origin                         |                        |
+| I feel a distance between myself and Qataris                                           | Negatively scored      |
+| I have nothing in common with most Qatari people                                       | Negatively scored      |
+| I’m comfortable doing Qatari cultural activities when I need to                        |                        |
+| I feel like an outsider in Qatar                                                       | Negatively scored      |
+
+The factors I will be looking at are:
+
+Frequency of speaking arabic/english.\
+Patriotism scores (how much they prefer and like Qatar).\
+How much they trust the host community.\
+Their percpetion of tolerance.\
+Their overall satisfaction with their living standards in Qatar.\
+Their attitude towards getting a citizenship in Qatar.\
+Their percieved discrimination. 
+
+As well as their overall mental wellbeing through the following questions: 
+
+| Question | Prompt                                                                                          |
+|----------|--------------------------------------------------------------------------------------------------|
+| Q22_1    | During the past 30 days - I've been feeling useful                                              |
+| Q22_2    | During the past 30 days - I've been feeling relaxed                                             |
+| Q22_3    | During the past 30 days - I've been dealing with problems well                                  |
+| Q22_4    | During the past 30 days - I've been thinking clearly                                            |
+| Q22_5    | During the past 30 days - I've been feeling close to other people                               |
+| Q22_6    | During the past 30 days - I've been able to make up my own mind about things                    |
+| Q22_7    | During the past 30 days - I've been feeling so depressed that nothing could cheer me up         |
+
+
+```{r setting-up-composite-predictors,echo=FALSE, message=FALSE,warning=FALSE,include=FALSE}
+
+# Reverse-score the negatively worded items using the renamed variables
+r_dataset <- r_dataset %>%
+  mutate(
+    no_commonality_rev = 6 - no_commonality,
+    Q53_1_rev = 6 - Q53_1,
+    distance_from_host_rev = 6 - distance_from_host,
+    outsider_feel_rev = 6 - outsider_feel
+  )
+
+# Create the composite Integration Acculturation score using cbind() approach
+r_dataset <- r_dataset %>%
+  mutate(
+    Integration_Acculturation = rowMeans(cbind(
+      Identify_sense,
+      belonging_sense,
+      comfort_host_culture,
+      commitment_sense,
+      no_commonality_rev,
+      Q53_1_rev,
+      outsider_feel_rev,
+      distance_from_host_rev
+    ), na.rm = TRUE)
+  )
+
+# Check reliability (Cronbach's alpha)
+library(psych)
+psych::alpha(as.data.frame(sapply(r_dataset[, c(
+  "Identify_sense",
+  "belonging_sense",
+  "comfort_host_culture",
+  "commitment_sense",
+  "no_commonality_rev",
+  "Q53_1_rev",
+  "outsider_feel_rev",
+  "distance_from_host_rev"
+)], as.numeric)))
+
+
+# Add the final composite score to the dataset (redundant, already done above, but shown for clarity)
+integration_items <- r_dataset[, c(
+  "Identify_sense",
+  "belonging_sense",
+  "comfort_host_culture",
+  "commitment_sense",
+  "no_commonality_rev",
+  "Q53_1_rev",
+  "outsider_feel_rev",
+  "distance_from_host_rev"
+)]
+
+# Ensure all columns are numeric (even if some were labelled/factor)
+integration_items <- data.frame(lapply(integration_items, function(x) as.numeric(as.character(x))))
+
+# Safely compute rowMeans again (optional – already done above)
+r_dataset$Integration_Acculturation <- rowMeans(integration_items, na.rm = TRUE)
+
+
+
+```
+
+```{r acculturation-ANCOVA-and-LM, echo=FALSE,include=FALSE}
+# Recode relevant variables
+r_dataset <- r_dataset %>%
+  mutate(
+    # Convert variables to factors
+    religion_factor = as.factor(Religion),
+    Rel.Status = as.factor(Rel.Status),
+    nationality = as.factor(Q3),
+    
+    # Ensure key predictors are numeric
+    Trust_Qataris = as.numeric(Trust_Qataris),
+    Tolerance_encourage_scaled = as.numeric(Tolerance_encourage_scaled),
+    Satisfaction_Composite_scaled = scale(as.numeric(Satisfaction_Composite)),
+    Attitude_to_citizenship_scaled = as.numeric(Attitude_to_citizenship_scaled),
+    glad_choseQ = as.numeric(glad_choseQ),
+    Perceived_discrimination_scaled = as.numeric(Perceived_discrimination_scaled)
+  ) %>%
+  
+  # Create Muslim vs. Non-Muslim variable
+  mutate(
+    Muslim_vs_NonMuslim = case_when(
+      Religion %in% c(1, 2) ~ "Muslim",
+      Religion %in% c(3:9) ~ "Non-Muslim",
+      Religion == 10 ~ NA_character_,
+      is.na(Religion) ~ NA_character_
+    ),
+    Muslim_vs_NonMuslim = factor(Muslim_vs_NonMuslim, levels = c("Muslim", "Non-Muslim"))
+  )
+
+r_dataset <- r_dataset %>%
+  mutate(
+    Trust_Tertile = ntile(Trust_Qataris, 4),
+    Trust_Level = case_when(
+      Trust_Tertile == 1 ~ "High Trust",
+      Trust_Tertile == 2 | Trust_Tertile == 3 ~ "Medium Trust",
+      Trust_Tertile == 4 ~ "Low Trust"
+    ),
+    Trust_Level = factor(Trust_Level, levels = c("Low Trust", "Medium Trust", "High Trust"))
+  )
+
+
+# Set "Medium Trust" as reference category
+r_dataset$Trust_Level <- relevel(r_dataset$Trust_Level, ref = "Medium Trust")
+
+
+
+
+
+# Linear Regression Model: Predicting Integration Acculturation
+model_integration_strategy_faceted <- lm(
+  Integration_Acculturation ~ 
+    Speak.ENG.Frqncy_scaled +
+    UserLanguage+
+    Speak.ARA.Frqncy_scaled +
+    Patriotism_Composite_scaled +
+    Trust_Level +
+    GHQ_1_scaled + Tolerance_encourage_scaled +
+    contact_freq_score_scaled + scale(contact_depth_score) +
+    Acculturation_difficulty_Composite_scaled +
+    Satisfaction_Composite_scaled + Attitude_to_citizenship_scaled +
+    GHQ_7_scaled + glad_choseQ +
+    Speak.ARA.Frqncy_scaled:Speak.ENG.Frqncy_scaled +
+    Perceived_discrimination_scaled +
+    Speak.ARA.Frqncy_scaled:GHQ_1_scaled +
+    Speak.ENG.Frqncy_scaled:commitment_sense_scaled +
+    GHQ_2_scaled * GHQ_3_scaled + GHQ_3_scaled * GHQ_4_scaled,
+  data = r_dataset
+)
+
+
+# ANCOVA model for categorical variables
+ancova_model_interaction <- aov(
+  Integration_Acculturation ~ Gender + religion_factor + nationality + Rel.Status + Speak.ARA.Frqncy,
+  data = r_dataset
+)
+
+# Model summaries
+summary(model_integration_strategy_faceted)
+summary(ancova_model_interaction)
+
+# Optional: Variance Inflation Factor check for multicollinearity
+#vif(model_integration_strategy_faceted)
+
+```
+```{r,echo=FALSE}
+# Extract model summary
+summary_model <- summary(model_integration_strategy_faceted)
+
+# Extract components
+estimates <- summary_model$coefficients[, 1]   # beta (Estimate)
+pvals     <- summary_model$coefficients[, 4]   # p-values
+
+# Define significance stars
+significance <- cut(
+  pvals,
+  breaks = c(-Inf, 0.001, 0.01, 0.05, 0.1, Inf),
+  labels = c("***", "**", "*", ".", "")
+)
+
+# Create final table
+pval_table <- data.frame(
+  Predictor    = rownames(summary_model$coefficients),
+  Beta         = round(estimates, 5),
+  P_Value      = round(pvals, 5),
+  Significance = significance,
+  row.names    = NULL
+)
+
+# View the table
+print(pval_table)
+
+
+```
+
+
+```{r Significant-Coefficients-plot, fig.width=10, fig.height=8}
+library(sjPlot)
+library(broom)
+library(dplyr)
+
+# Extract model coefficients
+tidy_coefs <- broom::tidy(model_integration_strategy_faceted)
+
+# Filter only significant predictors (e.g., p < 0.05)
+significant_terms <- tidy_coefs %>%
+  filter(p.value < 0.05) %>%
+  pull(term)
+
+# Now plot only those terms
+plot_model(model_integration_strategy_faceted,
+           type = "std2",
+           terms = significant_terms,
+           title = "Significant Predictors of Integration in Host Country",
+           show.values = TRUE,
+           value.offset = 0.3, 
+           value.size = 3.5,
+           show.p = TRUE,
+           axis.labels = c(
+  "GH Question 3 x GH Question 4",
+  "GH Question 2 x GH Question 3",
+  "Frequency of Speaking English x Commitment to Qatar",
+  "Frequency of Speaking English x Frequency of Speaking Arabic",
+  "General Health Question 7",
+  "Attitude Toward Citizenship",
+  "Satisfaction",
+  "Difficulty of Acculturation",
+  "Contact Depth",
+  "Contact Frequency",
+  "Low Trust in Host Community",
+  "Patriotism",
+  "Frequency of Speaking Arabic"
+)) 
+
+
+
+```
+
+
+
+```{r Nationality-map}
+
+# Load required libraries
+library(dplyr)
+library(sf)
+library(ggplot2)
+library(rnaturalearth)
+library(rnaturalearthdata)
+
+# Read nationality summary data
+nationality_summary <- read.csv("Nationality_Summary.csv", header = TRUE, stringsAsFactors = FALSE)
+colnames(nationality_summary) <- c("Code", "N", "Mean", "Nationality")
+
+# Create nationality labels
+nat_labels <- data.frame(
+  Code = 1:200,
+  Label = c(
+    "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina", "Armenia", "Australia", "Austria",
+    "Azerbaijan", "Bahamas", "Bahrain", "Bangladesh", "Barbados", "Belarus", "Belgium", "Belize", "Benin", "Bhutan",
+    "Bolivia", "Bosnia and Herzegovina", "Botswana", "Brazil", "Brunei Darussalam", "Bulgaria", "Burkina Faso", "Burundi", "Cabo Verde", "Cambodia",
+    "Cameroon", "Canada", "Central African Republic", "Chad", "Chile", "China", "Colombia", "Comoros", "Congo", "Cook Islands",
+    "Costa Rica", "Côte d'Ivoire", "Croatia", "Cuba", "Cyprus", "Czechia", "North Korea", "DR Congo", "Denmark", "Djibouti",
+    "Dominica", "Dominican Republic", "Ecuador", "Egypt", "El Salvador", "Equatorial Guinea", "Eritrea", "Estonia", "Eswatini", "Ethiopia",
+    "Fiji", "Finland", "France", "Gabon", "Gambia", "Georgia", "Germany", "Ghana", "Greece", "Grenada",
+    "Guatemala", "Guinea", "Guinea-Bissau", "Guyana", "Haiti", "Holy See", "Honduras", "Hungary", "Iceland", "India",
+    "Indonesia", "Iran", "Iraq", "Ireland", "Israel", "Italy", "Jamaica", "Japan", "Jordan", "Kazakhstan",
+    "Kenya", "Kiribati", "Kuwait", "Kyrgyzstan", "Laos", "Latvia", "Lebanon", "Lesotho", "Liberia", "Libya",
+    "Liechtenstein", "Lithuania", "Luxembourg", "Madagascar", "Malawi", "Malaysia", "Maldives", "Mali", "Malta", "Marshall Islands",
+    "Mauritania", "Mauritius", "Mexico", "Micronesia", "Monaco", "Mongolia", "Montenegro", "Morocco", "Mozambique", "Myanmar",
+    "Namibia", "Nauru", "Nepal", "Netherlands", "New Zealand", "Nicaragua", "Niger", "Nigeria", "Niue", "North Macedonia",
+    "Norway", "Oman", "Pakistan", "Palau", "Palestine", "Panama", "Papua New Guinea", "Paraguay", "Peru", "Philippines",
+    "Poland", "Portugal", "Qatar", "South Korea", "Moldova", "Romania", "Russia", "Rwanda", "Saint Kitts and Nevis", "Saint Lucia",
+    "Saint Vincent and the Grenadines", "Samoa", "San Marino", "Sao Tome and Principe", "Saudi Arabia", "Senegal", "Serbia", "Seychelles", "Sierra Leone", "Singapore",
+    "Slovakia", "Slovenia", "Solomon Islands", "Somalia", "South Africa", "South Sudan", "Spain", "Sri Lanka", "Sudan", "Suriname",
+    "Sweden", "Switzerland", "Syria", "Tajikistan", "Thailand", "Timor-Leste", "Togo", "Tonga", "Trinidad and Tobago", "Tunisia",
+    "Turkey", "Turkmenistan", "Tuvalu", "Uganda", "Ukraine", "UAE", "UK", "Tanzania", "USA", "Uruguay",
+    "Uzbekistan", "Vanuatu", "Venezuela", "Vietnam", "Yemen", "Zambia", "Zimbabwe", rep("Other/Unspecified", 3)
+  )
+)
+
+# Join labels
+nationality_summary <- nationality_summary %>%
+  left_join(nat_labels, by = "Code")
+
+# Assign regions
+region_map <- list(
+  "North America" = c("United States of America", "Canada","Mexico"),
+  "Central America" = c("Mexico", "Costa Rica", "Panama", "Honduras", "El Salvador", "Guatemala", "Nicaragua"),
+  "South America" = c("Argentina", "Brazil", "Chile", "Colombia", "Peru", "Venezuela", "Ecuador", "Uruguay", "Paraguay", "Bolivia", "Guyana", "Suriname"),
+  "Arab Countries" = c("Algeria", "Bahrain", "Comoros", "Djibouti", "Egypt", "Iraq", "Jordan", "Kuwait", "Lebanon", "Libya", "Mauritania", "Morocco", "Oman", "Palestine", "Saudi Arabia", "Somalia", "Sudan", "Syria", "Tunisia", "UAE", "Yemen"),
+  "Western Europe" = c("Austria", "Belgium", "France", "Germany", "Ireland", "Italy", "Luxembourg", "Monaco", "Netherlands", "Portugal", "Spain", "Switzerland", "UK"),
+  "Eastern Europe and Russia" = c("Albania", "Belarus", "Bosnia and Herzegovina", "Bulgaria", "Croatia", "Czechia", "Estonia", "Hungary", "Latvia", "Lithuania", "Moldova", "North Macedonia", "Poland", "Romania", "Russia", "Serbia", "Slovakia", "Slovenia", "Ukraine"),
+  "Southwest Asia and Oceania" = c("Afghanistan", "Bangladesh", "India", "Iran", "Kazakhstan", "Kyrgyzstan", "Maldives", "Nepal", "Pakistan", "Sri Lanka", "Tajikistan", "Turkmenistan", "Uzbekistan", "Fiji", "Micronesia", "New Zealand", "Papua New Guinea", "Samoa", "Solomon Islands", "Timor-Leste", "Tonga", "Tuvalu", "Vanuatu"),
+  "Eastern Asia" = c("China", "Japan", "South Korea", "North Korea", "Mongolia", "Taiwan"),
+  "Australia" = c("Australia"),
+  "Central Africa" = c("Cameroon", "Central African Republic", "Chad", "Congo", "DR Congo", "Gabon"),
+  "South Africa" = c("Angola", "Botswana", "Lesotho", "Malawi", "Mozambique", "Namibia", "South Africa", "Swaziland", "Zambia", "Zimbabwe")
+)
+
+# Assign region to each nationality
+nationality_summary$Region <- NA
+for (region in names(region_map)) {
+  nationality_summary$Region[nationality_summary$Nationality %in% region_map[[region]]] <- region
+}
+
+# Compute region-wise means
+region_means <- nationality_summary %>%
+  group_by(Region) %>%
+  summarize(RegionMean = mean(Mean, na.rm = TRUE), TotalN = sum(N, na.rm = TRUE))
+
+# Join region mean back to nationality data
+nationality_summary <- nationality_summary %>%
+  left_join(region_means, by = "Region")
+
+# Load map
+world <- ne_countries(scale = "medium", returnclass = "sf")
+
+# Join with map data
+world_region_data <- world %>%
+  left_join(nationality_summary %>% select(Nationality, RegionMean, N), by = c("name" = "Nationality"))
+
+# Plot
+ggplot(data = world_region_data) +
+  geom_sf(aes(fill = RegionMean, alpha = N), color = "gray60") +
+  scale_fill_gradient(low = "#ffffcc", high = "#800026", na.value = "gray90") +
+  scale_alpha(range = c(0.3, 1), guide = "none") +
+  labs(
+    title = "Regional Mean Integration Acculturation Scores\n(Opacity Reflects Sample Size)",
+    fill = "Mean Score"
+  ) +
+  theme_minimal()
+
+
+
+```
+
+
+```{r}
+# Load required libraries
+library(dplyr)
+library(knitr)
+library(kableExtra)
+
+# Step 1: Define religion labels
+religion_labels <- data.frame(
+  Religion_Code = 1:10,
+  Religion_Label = c(
+    "Muslim Sunni", "Muslim Shi'a", "Christian Catholic", "Christian Orthodox", 
+    "Christian Protestant", "Jewish", "Buddhist", "Hindu", 
+    "Other", "Prefer not to say"
+  )
+)
+
+# Step 2: Create clean copy of r_dataset with proper religion mapping
+r_dataset_clean <- r_dataset %>%
+  mutate(Religion_Code = as.numeric(Religion)) %>%  # Create Religion_Code correctly now
+  left_join(religion_labels, by = "Religion_Code")
+
+
+
+# Step 3: Summarize with noise ratio, rank by noise then mean
+religion_summary <- r_dataset_clean %>%
+  filter(!is.na(Religion_Label), !is.na(Integration_Acculturation)) %>%
+  group_by(Religion_Label) %>%
+  summarise(
+    N = n(),
+    Mean = round(mean(Integration_Acculturation, na.rm = TRUE), 2),
+    SD = round(sd(Integration_Acculturation, na.rm = TRUE), 2),
+    SE = round(SD / sqrt(N), 2),
+    Noise_Ratio = round(SE / Mean, 3)
+  ) %>%
+  arrange(Noise_Ratio, desc(Mean)) %>%
+  mutate(Rank = row_number()) %>%
+  dplyr::select(Rank, everything())
+
+# Step 4: Display table
+kable(
+  religion_summary,
+  caption = "Integration Acculturation by Religion (Double-Ranked by Noise Ratio then Mean)",
+  col.names = c("Rank", "Religion", "N", "Mean Integration Score", "SD", "SE", "Noise Ratio (SE/Mean)"),
+  align = "lcccccc",
+  format = "html"
+) %>%
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed", "responsive"),
+    full_width = FALSE,
+    position = "center"
+  ) %>%
+  column_spec(3:7, bold = TRUE)
+
+
+```
+
+
+
+```{r}
+
+
+religion_summary <- religion_summary %>%
+  mutate(Religion_Label_n = paste0(Religion_Label, " (n=", N, ")"))
+
+ggplot(religion_summary, aes(x = reorder(Religion_Label_n, N), y = Mean)) +
+  geom_point(size = 4, color = "darkgreen") +
+  geom_errorbar(aes(ymin = Mean - SE, ymax = Mean + SE), width = 0.2, color = "gray40") +
+  labs(
+    title = "Mean Integration Acculturation by Religion (Ordered by Sample Size)",
+    x = "Religion",
+    y = "Mean Integration Score"
+  ) +
+  coord_flip() +
+  theme_minimal(base_size = 13)
+
+
+```
+
+
+```{r integration-score-table}
+# Load required libraries
+library(knitr)
+library(dplyr)
+
+# Create a score that balances mean and sample size
+# This uses a weighted formula that gives more weight to countries with larger samples
+nationality_summary <- nationality_summary %>%
+  mutate(
+    reliability_weight = 1 - (1 / sqrt(N)), # Approaches 1 as N gets larger
+    weighted_score = Mean * reliability_weight
+  )
+
+# Select top 20 countries by the weighted score
+top20_table <- nationality_summary %>%
+  arrange(desc(weighted_score)) %>%
+  slice_head(n = 20) %>%
+  dplyr::select(
+    Nationality = Label,
+    `Mean Acculturation Score` = Mean,
+    `Sample Size` = N,
+    `Reliability-Weighted Score` = weighted_score
+  )
+
+# Format and print as a kable table
+kable(top20_table, 
+      digits = 2, 
+      align = c("l", "c", "c", "c"), 
+      caption = "Top 20 Nationalities Ranked by Reliability-Weighted Integration Score")
+# Load required libraries
+library(knitr)
+library(dplyr)
+
+# Create a score that balances mean and sample size
+# Lower scores with high reliability will rank at the bottom
+nationality_summary <- nationality_summary %>%
+  mutate(
+    reliability_weight = 1 - (1 / sqrt(N)), # Approaches 1 as N gets larger
+    weighted_score = Mean * reliability_weight
+  )
+
+# Set minimum sample size (adjust as needed)
+min_sample_size <- 10
+
+# Select bottom 20 countries by the weighted score
+bottom20_table <- nationality_summary %>%
+  filter(N >= min_sample_size) %>%  # Only include countries with sufficient data
+  arrange(weighted_score) %>%       # Sort ascending by weighted score
+  slice_head(n = 20) %>%            # Take top 20 lowest scores
+  dplyr::select(
+    Nationality = Label,
+    `Mean Acculturation Score` = Mean,
+    `Sample Size` = N,
+    `Reliability-Weighted Score` = weighted_score
+  )
+
+# Format and print as a kable table
+kable(bottom20_table, 
+      digits = 2, 
+      align = c("l", "c", "c", "c"), 
+      caption = "20 Nationalities with Lowest Integration Scores (Min. Sample Size = 10)")
+
+```
+
+
+
+# Host Community Analysis
+
+
+
+```{r}
+
+# Ensure all five patriotism items are numeric first in the Qatar dataset
+q_dataset <- q_dataset %>%
+  mutate(
+    Q108 = as.numeric(Q108),
+    Q109 = as.numeric(Q109),
+    Q110 = as.numeric(Q110),
+    Q111 = as.numeric(Q111),
+    Q112 = as.numeric(Q112)
+  )
+
+# Create a Patriotism Composite Score in the Qatar dataset
+q_dataset <- q_dataset %>%
+  mutate(
+    q_Patriotism_Composite = (Q108 + Q109 + Q110 + Q111 + Q112) / 5,
+    q_Patriotism_Composite_scaled = scale(q_Patriotism_Composite)[,1]
+  )
+
+
+
+
+# Establish a composite score for Negative Perception of Residents 
+
+q_dataset <- q_dataset %>% 
+  mutate(
+    q_Perception= (Q135 + Q136 +Q137)/3,
+    q_Perception_scaled=scale(q_Perception)
+  )
+
+# Establish a composite score for Quality of Contact with Residents
+
+q_dataset <- q_dataset %>% 
+  mutate(
+    q_ContactQuality= (Q34_2+Q34_3+Q34_4),
+    q_ContactQuality_scaled=scale(q_ContactQuality)
+  )
+
+# Establish a composite score for Attitude towards Inequality
+q_dataset <- q_dataset %>% 
+  mutate(
+    q_QatarisEqual= (Q46_3+Q104),
+    q_QatarisEqual_scaled=scale(q_QatarisEqual)
+  )
+
+# Establish a composite score for Support for Multiculturalism
+q_dataset <- q_dataset %>% 
+  mutate(
+    q_Multiculture= (Q56_13-Q56_1-Q56_2-Q56_3+Q56_4+Q56_5+Q56_7+Q56_8+Q56_9),
+    q_Multiculture_scaled=scale(q_Multiculture)
+  )
+
+
+################################################################################
+# Define the main questions for the acculturation strategies 
+q_dataset <- q_dataset %>% 
+    mutate(
+      Assimilation = as.numeric(Q118),
+      Separation = as.numeric(Q119),
+      Integration= as.numeric(Q120),
+    )
+
+
+summary(lm(Assimilation~ q_Patriotism_Composite_scaled + q_Perception_scaled + q_ContactQuality_scaled + q_QatarisEqual_scaled +q_Multiculture_scaled, data= q_dataset))
+
+summary(lm(Separation~ q_Patriotism_Composite_scaled + q_Perception_scaled + q_ContactQuality_scaled+ q_QatarisEqual_scaled+q_Multiculture_scaled, data= q_dataset))
+summary(lm(Integration~ q_Patriotism_Composite_scaled + q_Perception_scaled + q_ContactQuality_scaled+ q_QatarisEqual_scaled+q_Multiculture_scaled, data= q_dataset))
+
+```
